@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام تحليل نتائج الدورات - أكاديمية درعه</title>
+    <!-- Tailwind CSS for modern styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- SheetJS for reading/writing Excel files -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap');
+        body { font-family: 'Tajawal', sans-serif; background-color: #f3f4f6; }
+        .tab-active { border-bottom: 4px solid #10b981; color: #047857; font-weight: bold; background-color: #f8fafc; }
+        .tab-inactive { border-bottom: 4px solid transparent; color: #6b7280; }
+        .tab-inactive:hover { color: #374151; border-bottom: 4px solid #d1d5db; background-color: #f8fafc; }
+        
+        /* Custom scrollbar for tables */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #c1c1c1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #a8a8a8; }
+        
+        /* Table Styling matching Excel */
+        th, td { border: 1px solid #e5e7eb; }
+    </style>
+</head>
+<body class="text-gray-800">
+
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <!-- Header -->
+        <div class="bg-white rounded-xl shadow-sm p-6 mb-8 flex flex-col md:flex-row justify-between items-center border-t-4 border-emerald-500">
+            <div>
+                <h1 class="text-2xl font-bold text-gray-900">نظام تحليل نتائج المتدربين (النسخة المحدثة)</h1>
+                <p class="text-sm text-gray-500 mt-1">يعمل على جميع الملفات حتى المعدلة منها ويتجاهل الفلاتر.</p>
+            </div>
+            <div class="mt-4 md:mt-0 relative overflow-hidden inline-block">
+                <button class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 px-6 rounded-lg shadow transition duration-300 flex items-center gap-2 cursor-pointer">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                        <path fill-rule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zM6.293 6.707a1 1 0 010-1.414l3-3a1 1 0 011.414 0l3 3a1 1 0 01-1.414 1.414L11 5.414V13a1 1 0 11-2 0V5.414L7.707 6.707a1 1 0 01-1.414 0z" clip-rule="evenodd" />
+                    </svg>
+                    رفع ملفات الإكسيل
+                </button>
+                <input type="file" id="fileInput" multiple accept=".xlsx, .xls" class="absolute top-0 right-0 m-0 p-0 text-[100px] opacity-0 cursor-pointer h-full w-full" />
+            </div>
+        </div>
+
+        <!-- Processing Indicator -->
+        <div id="loadingIndicator" class="hidden text-center py-8">
+            <div class="inline-block animate-spin rounded-full h-10 w-10 border-b-2 border-emerald-600"></div>
+            <p class="mt-2 text-emerald-600 font-semibold">جاري سحب البيانات بذكاء...</p>
+        </div>
+
+        <!-- Main Content Area (Hidden until data is loaded) -->
+        <div id="mainContent" class="hidden">
+            
+            <!-- Tabs -->
+            <div class="flex border-b border-gray-200 mb-6 bg-white rounded-t-xl px-4 pt-4 shadow-sm overflow-x-auto">
+                <button onclick="switchTab('dashboard')" id="tab-dashboard" class="tab-active px-6 py-3 transition duration-300 whitespace-nowrap">التقرير الشامل</button>
+                <button onclick="switchTab('failed')" id="tab-failed" class="tab-inactive px-6 py-3 transition duration-300 whitespace-nowrap">لم يتخطوا 80%</button>
+                <button onclick="switchTab('excluded')" id="tab-excluded" class="tab-inactive px-6 py-3 transition duration-300 whitespace-nowrap">المستبعدين</button>
+            </div>
+
+            <!-- Tab 1: Dashboard -->
+            <div id="view-dashboard" class="block bg-white rounded-b-xl rounded-tl-xl shadow-sm p-6">
+                <div class="flex flex-col sm:flex-row justify-between items-center mb-6 gap-4">
+                    <div class="w-full sm:w-1/3">
+                        <label for="courseFilter" class="block text-sm font-medium text-gray-700 mb-1">عرض التقرير لـ:</label>
+                        <select id="courseFilter" onchange="renderDashboard()" class="w-full border-gray-300 rounded-md shadow-sm focus:border-emerald-500 focus:ring-emerald-500 bg-gray-50 border p-2">
+                            <option value="all">المجمع (كل الدورات)</option>
+                            <!-- Options will be added dynamically -->
+                        </select>
+                    </div>
+                    <button onclick="exportToExcel()" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded shadow transition duration-300 flex items-center gap-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                            <path fill-rule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clip-rule="evenodd" />
+                        </svg>
+                        تصدير التقرير للإكسيل
+                    </button>
+                </div>
+
+                <div class="overflow-x-auto rounded-lg">
+                    <table class="min-w-full bg-white" id="summaryTable">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th scope="col" class="px-4 py-3 text-right text-sm font-bold text-gray-800">اسم الدوره</th>
+                                <th scope="col" class="px-4 py-3 text-center text-sm font-bold text-gray-800">عدد الممتحنين</th>
+                                <th scope="col" class="px-4 py-3 text-center text-sm font-bold text-gray-800">نسبه الدرجات</th>
+                                <th scope="col" class="px-4 py-3 text-center text-sm font-bold text-gray-800">تخطى درجاتهم 80%</th>
+                                <th scope="col" class="px-4 py-3 text-center text-sm font-bold text-gray-800">لم يتخطى 80%</th>
+                                <th scope="col" class="px-4 py-3 text-center text-sm font-bold text-gray-800">نسبة اجتياز الدوره</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-200" id="dashboardBody">
+                            <!-- Data will be injected here -->
+                        </tbody>
+                        <tfoot class="bg-gray-100 font-bold text-gray-900" id="dashboardFooter">
+                            <!-- Totals will be injected here -->
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Tab 2: Failed Students -->
+            <div id="view-failed" class="hidden bg-white rounded-b-xl rounded-tl-xl shadow-sm p-6">
+                <div class="mb-4">
+                    <h2 class="text-xl font-bold text-red-700">قائمة من لم يتخطوا 80%</h2>
+                    <p class="text-gray-500 text-sm">متدربين أدوا الامتحان ولكن درجاتهم كانت أقل من النسبة المطلوبة.</p>
+                </div>
+                <div class="overflow-x-auto rounded-lg max-h-[600px] overflow-y-auto border border-gray-200">
+                    <table class="min-w-full bg-white">
+                        <thead class="bg-red-50 sticky top-0 shadow-sm">
+                            <tr>
+                                <th scope="col" class="px-4 py-3 text-right text-sm font-bold text-gray-700">م</th>
+                                <th scope="col" class="px-4 py-3 text-right text-sm font-bold text-gray-700">الاسم</th>
+                                <th scope="col" class="px-4 py-3 text-right text-sm font-bold text-gray-700">اسم الدوره</th>
+                                <th scope="col" class="px-4 py-3 text-center text-sm font-bold text-gray-700">الدرجة</th>
+                                <th scope="col" class="px-4 py-3 text-center text-sm font-bold text-gray-700">النسبة</th>
+                            </tr>
+                        </thead>
+                        <tbody id="failedBody">
+                            <!-- Data -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Tab 3: Excluded Students -->
+            <div id="view-excluded" class="hidden bg-white rounded-b-xl rounded-tl-xl shadow-sm p-6">
+                <div class="mb-4">
+                    <h2 class="text-xl font-bold text-gray-700">قائمة المستبعدين</h2>
+                    <p class="text-gray-500 text-sm">أسماء تم العثور عليها في عمود B ولكن لم يتم العثور على درجة صحيحة لهم في عمود G.</p>
+                </div>
+                <div class="overflow-x-auto rounded-lg max-h-[600px] overflow-y-auto border border-gray-200">
+                    <table class="min-w-full bg-white">
+                        <thead class="bg-gray-100 sticky top-0 shadow-sm">
+                            <tr>
+                                <th scope="col" class="px-4 py-3 text-right text-sm font-bold text-gray-700">م</th>
+                                <th scope="col" class="px-4 py-3 text-right text-sm font-bold text-gray-700">الاسم</th>
+                                <th scope="col" class="px-4 py-3 text-right text-sm font-bold text-gray-700">اسم الدوره</th>
+                                <th scope="col" class="px-4 py-3 text-center text-sm font-bold text-gray-700">محتوى الخانة الخاطئ</th>
+                            </tr>
+                        </thead>
+                        <tbody id="excludedBody">
+                            <!-- Data -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // Global variables to store processed data
+        let globalStats = {};
+        let failedStudents = [];
+        let excludedStudents = [];
+
+        // Tab Switching Logic
+        function switchTab(tabId) {
+            document.getElementById('view-dashboard').classList.add('hidden');
+            document.getElementById('view-failed').classList.add('hidden');
+            document.getElementById('view-excluded').classList.add('hidden');
+            
+            document.getElementById('tab-dashboard').className = 'tab-inactive px-6 py-3 transition duration-300 whitespace-nowrap';
+            document.getElementById('tab-failed').className = 'tab-inactive px-6 py-3 transition duration-300 whitespace-nowrap';
+            document.getElementById('tab-excluded').className = 'tab-inactive px-6 py-3 transition duration-300 whitespace-nowrap';
+            
+            document.getElementById('view-' + tabId).classList.remove('hidden');
+            document.getElementById('tab-' + tabId).className = 'tab-active px-6 py-3 transition duration-300 whitespace-nowrap';
+        }
+
+        // Listen for file uploads
+        document.getElementById('fileInput').addEventListener('change', handleFileSelect);
+
+        async function handleFileSelect(event) {
+            const files = event.target.files;
+            if (files.length === 0) return;
+
+            document.getElementById('loadingIndicator').classList.remove('hidden');
+            document.getElementById('mainContent').classList.add('hidden');
+
+            globalStats = {};
+            failedStudents = [];
+            excludedStudents = [];
+
+            for (let i = 0; i < files.length; i++) {
+                await processExcelFile(files[i]);
+            }
+
+            updateCourseDropdown();
+            renderDashboard();
+            renderFailedStudents();
+            renderExcludedStudents();
+
+            document.getElementById('loadingIndicator').classList.add('hidden');
+            document.getElementById('mainContent').classList.remove('hidden');
+            
+            // Reset input so you can re-upload the same files if needed
+            event.target.value = '';
+        }
+
+        // Process a single Excel file (NEW ROBUST METHOD)
+        function processExcelFile(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    try {
+                        const data = new Uint8Array(e.target.result);
+                        const workbook = XLSX.read(data, {type: 'array'});
+                        const firstSheetName = workbook.SheetNames[0];
+                        const worksheet = workbook.Sheets[firstSheetName];
+                        
+                        // استخدام header: "A" بيخلي البرنامج يقرأ الأعمدة بحروفها الانجليزية مهما كان في فلاتر أو تعديلات
+                        const rows = XLSX.utils.sheet_to_json(worksheet, {header: "A", defval: "", blankrows: false});
+                        
+                        const courseName = file.name.replace(/\.[^/.]+$/, "");
+                        
+                        globalStats[courseName] = {
+                            totalExaminees: 0,
+                            sumPercentages: 0,
+                            passed: 0,
+                            failed: 0
+                        };
+
+                        // بنبدأ من السطر الأول (متجاهلين الهيدر اللي في الغالب بيكون في الصف 0)
+                        for (let i = 1; i < rows.length; i++) {
+                            const row = rows[i];
+                            
+                            // العمود B هو الاسم، والعمود G هو الدرجة
+                            const name = row['B'];
+                            const scoreRaw = row['G'];
+
+                            // تجاهل الصفوف اللي مفهاش اسم خالص، أو لو الاسم طلع هو عنوان العمود (الاسم، المتدرب، الخ)
+                            if (!name || String(name).trim() === '' || 
+                                String(name).trim() === 'الاسم' || 
+                                String(name).trim() === 'اسم المتدرب' ||
+                                String(name).trim() === 'Name') {
+                                continue;
+                            }
+
+                            const scoreStr = String(scoreRaw).trim();
+
+                            // التحقق من وجود العلامة / لحساب الدرجة
+                            if (!scoreStr || !scoreStr.includes('/')) {
+                                excludedStudents.push({
+                                    name: name,
+                                    course: courseName,
+                                    rawScore: scoreRaw === "" ? "فارغ" : scoreRaw
+                                });
+                                continue;
+                            }
+
+                            const parts = scoreStr.split('/');
+                            const scored = parseFloat(parts[0]);
+                            const total = parseFloat(parts[1]);
+
+                            // لو في مشكلة في الأرقام بعد القسمة يتم الاستبعاد
+                            if (isNaN(scored) || isNaN(total) || total === 0) {
+                                excludedStudents.push({
+                                    name: name,
+                                    course: courseName,
+                                    rawScore: scoreRaw
+                                });
+                                continue;
+                            }
+
+                            const percentage = (scored / total) * 100;
+
+                            // إضافة للإحصائيات
+                            globalStats[courseName].totalExaminees++;
+                            globalStats[courseName].sumPercentages += percentage;
+
+                            // تحديد النجاح والرسوب بناءً على 80%
+                            if (percentage >= 80) {
+                                globalStats[courseName].passed++;
+                            } else {
+                                globalStats[courseName].failed++;
+                                failedStudents.push({
+                                    name: name,
+                                    course: courseName,
+                                    rawScore: scoreRaw,
+                                    percentage: percentage
+                                });
+                            }
+                        }
+                        resolve();
+                    } catch (error) {
+                        console.error("Error processing file", file.name, error);
+                        alert("حدث خطأ أثناء معالجة الملف: " + file.name);
+                        resolve(); 
+                    }
+                };
+                reader.readAsArrayBuffer(file);
+            });
+        }
+
+        // Update dropdown menu
+        function updateCourseDropdown() {
+            const select = document.getElementById('courseFilter');
+            select.innerHTML = '<option value="all">المجمع (كل الدورات)</option>';
+            
+            for (const course in globalStats) {
+                const option = document.createElement('option');
+                option.value = course;
+                option.textContent = course;
+                select.appendChild(option);
+            }
+        }
+
+        // تنسيق الأرقام لتطابق الصورة المطلوبة
+        // نسبة الدرجات تظهر كـ رقم صحيح (مثال 91%)
+        function formatAverageScore(value) {
+            return Math.round(value) + '%';
+        }
+
+        // نسبة الاجتياز تظهر كـ رقم بكسرين (مثال 99.94%)
+        function formatPassRate(value) {
+            return value.toFixed(2) + '%';
+        }
+
+        // Render the main dashboard table
+        function renderDashboard() {
+            const filter = document.getElementById('courseFilter').value;
+            const tbody = document.getElementById('dashboardBody');
+            const tfoot = document.getElementById('dashboardFooter');
+            
+            tbody.innerHTML = '';
+            tfoot.innerHTML = '';
+
+            let grandTotalExaminees = 0;
+            let grandSumPercentages = 0;
+            let grandPassed = 0;
+            let grandFailed = 0;
+            let displayedCoursesCount = 0;
+
+            for (const courseName in globalStats) {
+                if (filter !== 'all' && filter !== courseName) continue;
+
+                const stats = globalStats[courseName];
+                
+                if (stats.totalExaminees === 0) continue;
+
+                const averageScore = stats.sumPercentages / stats.totalExaminees;
+                const passRate = (stats.passed / stats.totalExaminees) * 100;
+
+                grandTotalExaminees += stats.totalExaminees;
+                grandSumPercentages += stats.sumPercentages;
+                grandPassed += stats.passed;
+                grandFailed += stats.failed;
+                displayedCoursesCount++;
+
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-blue-50 transition duration-150";
+                tr.innerHTML = `
+                    <td class="px-4 py-2 whitespace-nowrap text-sm text-gray-900">${courseName}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-sm text-center text-gray-900">${stats.totalExaminees}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-sm text-center text-gray-900">${formatAverageScore(averageScore)}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-sm text-center text-gray-900">${stats.passed}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-sm text-center text-gray-900">${stats.failed}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-sm text-center text-gray-900">${formatPassRate(passRate)}</td>
+                `;
+                tbody.appendChild(tr);
+            }
+
+            if (filter === 'all' && displayedCoursesCount > 1 && grandTotalExaminees > 0) {
+                const grandAverageScore = grandSumPercentages / grandTotalExaminees;
+                const grandPassRate = (grandPassed / grandTotalExaminees) * 100;
+
+                tfoot.innerHTML = `
+                    <tr class="bg-emerald-100">
+                        <td class="px-4 py-3 whitespace-nowrap text-sm font-extrabold text-gray-900">المجموع الكلي</td>
+                        <td class="px-4 py-3 whitespace-nowrap text-sm text-center font-bold text-gray-900">${grandTotalExaminees}</td>
+                        <td class="px-4 py-3 whitespace-nowrap text-sm text-center font-bold text-gray-900">${formatAverageScore(grandAverageScore)}</td>
+                        <td class="px-4 py-3 whitespace-nowrap text-sm text-center font-bold text-gray-900">${grandPassed}</td>
+                        <td class="px-4 py-3 whitespace-nowrap text-sm text-center font-bold text-gray-900">${grandFailed}</td>
+                        <td class="px-4 py-3 whitespace-nowrap text-sm text-center font-extrabold text-gray-900">${formatPassRate(grandPassRate)}</td>
+                    </tr>
+                `;
+            }
+        }
+
+        // Render Failed Students List
+        function renderFailedStudents() {
+            const tbody = document.getElementById('failedBody');
+            tbody.innerHTML = '';
+
+            failedStudents.sort((a, b) => a.percentage - b.percentage);
+
+            failedStudents.forEach((student, index) => {
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-red-50 transition";
+                tr.innerHTML = `
+                    <td class="px-4 py-2 whitespace-nowrap text-sm text-gray-600 text-right">${index + 1}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-sm font-medium text-gray-900">${student.name}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-sm text-gray-600">${student.course}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-sm text-center text-gray-600" dir="ltr">${student.rawScore}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-sm text-center font-bold text-red-600">${formatPassRate(student.percentage)}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        // Render Excluded Students List
+        function renderExcludedStudents() {
+            const tbody = document.getElementById('excludedBody');
+            tbody.innerHTML = '';
+
+            excludedStudents.forEach((student, index) => {
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-gray-50 transition";
+                tr.innerHTML = `
+                    <td class="px-4 py-2 whitespace-nowrap text-sm text-gray-600 text-right">${index + 1}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-sm font-medium text-gray-900">${student.name}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-sm text-gray-600">${student.course}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-sm text-center text-red-500">${student.rawScore}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        // Export Dashboard to Excel (Matching Image Format)
+        function exportToExcel() {
+            const wb = XLSX.utils.book_new();
+            const filter = document.getElementById('courseFilter').value;
+            let exportData = [];
+            
+            // الهيدر مطابق للصورة تماماً
+            exportData.push(["اسم الدوره", "عدد الممتحنين", "نسبه الدرجات", "تخطى درجاتهم 80%", "لم يتخطى 80%", "نسبة اجتياز الدوره"]);
+
+            let grandTotalExaminees = 0;
+            let grandSumPercentages = 0;
+            let grandPassed = 0;
+            let grandFailed = 0;
+            let displayedCoursesCount = 0;
+
+            for (const courseName in globalStats) {
+                if (filter !== 'all' && filter !== courseName) continue;
+
+                const stats = globalStats[courseName];
+                if (stats.totalExaminees === 0) continue;
+
+                const averageScore = stats.sumPercentages / stats.totalExaminees;
+                const passRate = (stats.passed / stats.totalExaminees) * 100;
+
+                grandTotalExaminees += stats.totalExaminees;
+                grandSumPercentages += stats.sumPercentages;
+                grandPassed += stats.passed;
+                grandFailed += stats.failed;
+                displayedCoursesCount++;
+
+                exportData.push([
+                    courseName,
+                    stats.totalExaminees,
+                    formatAverageScore(averageScore),
+                    stats.passed,
+                    stats.failed,
+                    formatPassRate(passRate)
+                ]);
+            }
+
+            if (filter === 'all' && displayedCoursesCount > 1 && grandTotalExaminees > 0) {
+                const grandAverageScore = grandSumPercentages / grandTotalExaminees;
+                const grandPassRate = (grandPassed / grandTotalExaminees) * 100;
+                exportData.push([]); // سطر فاضي
+                exportData.push([
+                    "المجموع الكلي",
+                    grandTotalExaminees,
+                    formatAverageScore(grandAverageScore),
+                    grandPassed,
+                    grandFailed,
+                    formatPassRate(grandPassRate)
+                ]);
+            }
+
+            const ws = XLSX.utils.aoa_to_sheet(exportData);
+            
+            // جعل اتجاه الشيت من اليمين لليسار
+            if(!ws['!views']) ws['!views'] = [];
+            ws['!views'][0] = { rightToLeft: true };
+
+            XLSX.utils.book_append_sheet(wb, ws, "التقرير الشامل");
+            
+            if (failedStudents.length > 0) {
+                 const failedData = [["الاسم", "الدورة", "الدرجة", "النسبة"]];
+                 failedStudents.forEach(s => {
+                     failedData.push([s.name, s.course, s.rawScore, formatPassRate(s.percentage)]);
+                 });
+                 const wsFailed = XLSX.utils.aoa_to_sheet(failedData);
+                 if(!wsFailed['!views']) wsFailed['!views'] = [];
+                 wsFailed['!views'][0] = { rightToLeft: true };
+                 XLSX.utils.book_append_sheet(wb, wsFailed, "الراسبين");
+            }
+
+            XLSX.writeFile(wb, "تقرير_نتائج_الدورات_المحدث.xlsx");
+        }
+    </script>
+</body>
+</html>
